@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>TSTS FUJI FINAL</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@900&display=swap');
+        body { margin: 0; background: #000; color: #fff; font-family: 'Roboto Condensed', sans-serif; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        #car_no_display { font-size: 15vw; color: #00ffff; position: fixed; top: 10%; }
+        #status_label { font-size: 8vw; color: #ff9500; text-align: center; }
+        #gps_info { position: fixed; bottom: 20px; font-family: monospace; font-size: 4vw; color: #0f0; opacity: 0.7; }
+        .btns { position: fixed; bottom: 100px; display: flex; gap: 10px; }
+        button { border: none; color: #fff; font-weight: 900; border-radius: 10px; font-size: 18px; padding: 15px 25px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div id="car_no_display"># 9</div>
+<div id="status_label">READY (FSW)</div>
+<div id="gps_info">BLE: OFF | SPD: 0</div>
+
+<div class="btns">
+    <button id="test_send_btn" style="background:#007aff;">TEST SEND</button>
+    <button onclick="connectBLE()" style="background:#4cd964;">CONNECT</button>
+    <button onclick="location.reload()" style="background:#500;">RESET</button>
+</div>
+
+<script>
+    const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycby-Z-2BRWv5PpYlJbrnQ3SQ84weUUZbFckHugzQfCLfzlhpfhPfDhEQuBVxEvL_kb7R/exec";
+
+    // 富士全座標 ＋ DATA(d_col) / BOTTOM(b_col) 列指定
+    const FINISH_LINE = { name:'LAP', p1:{lat:35.372240, lng:138.926961}, p2:{lat:35.371974, lng:138.927226}, d_col: 16, b_col: 15 };
+    const ALL_GATES = [
+        { name: 'D1', p1:{lat:35.375677, lng:138.931816}, p2:{lat:35.375218, lng:138.932299}, d_col: 3, b_col: 3 },
+        { name: 'D2', p1:{lat:35.374593, lng:138.933741}, p2:{lat:35.374856, lng:138.933274}, d_col: 4, b_col: 4 },
+        { name: 'D3(S1)', p1:{lat:35.372173, lng:138.931360}, p2:{lat:35.372414, lng:138.930925}, d_col: 5, b_col: 5 },
+        { name: 'D4', p1:{lat:35.370856, lng:138.932036}, p2:{lat:35.370689, lng:138.931253}, d_col: 6, b_col: 6 },
+        { name: 'D5', p1:{lat:35.369625, lng:138.928486}, p2:{lat:35.369916, lng:138.929145}, d_col: 7, b_col: 7 },
+        { name: 'D6', p1:{lat:35.369622, lng:138.927726}, p2:{lat:35.369646, lng:138.927174}, d_col: 8, b_col: 8 },
+        { name: 'D7', p1:{lat:35.367147, lng:138.927824}, p2:{lat:35.367350, lng:138.927108}, d_col: 9, b_col: 9 },
+        { name: 'D8', p1:{lat:35.364525, lng:138.924453}, p2:{lat:35.364938, lng:138.924085}, d_col: 10, b_col: 10 },
+        { name: 'D9(S2)', p1:{lat:35.365122, lng:138.922274}, p2:{lat:35.365622, lng:138.922656}, d_col: 11, b_col: 11 },
+        { name: 'D10', p1:{lat:35.366908, lng:138.922254}, p2:{lat:35.366550, lng:138.922542}, d_col: 12, b_col: 12 },
+        { name: 'D11', p1:{lat:35.367599, lng:138.922089}, p2:{lat:35.367907, lng:138.921642}, d_col: 13, b_col: 13 },
+        { name: 'D12', p1:{lat:35.368464, lng:138.920946}, p2:{lat:35.368149, lng:138.921334}, d_col: 14, b_col: 14 }
+    ];
+
+    let lastLat, lastLng, lastTime, lapStartTime = 0, testIdx = 0, curBottom = Infinity, passed = new Set();
+
+    async function send(sheet, col, val, status) {
+        const f = new URLSearchParams();
+        f.append("sheet", sheet); f.append("col", col); f.append("val", val); f.append("status", status); f.append("car_no", "9");
+        await fetch(GOOGLE_SHEET_URL, { method: "POST", mode: "no-cors", body: f.toString() });
+    }
+
+    document.getElementById('test_send_btn').onclick = async () => {
+        const isL = (testIdx === ALL_GATES.length);
+        const g = isL ? FINISH_LINE : ALL_GATES[testIdx];
+        document.getElementById('status_label').innerText = "TEST: " + g.name;
+        await send("DATA", g.d_col, (Math.random()*0.4-0.2).toFixed(2), g.name);
+        setTimeout(() => send("BOTTOM", g.b_col, (Math.random()*40+80).toFixed(1), g.name+"_B"), 150);
+        testIdx = (testIdx + 1) % (ALL_GATES.length + 1);
+    };
+
+    function check(p1, p2, g, t1, t2) {
+        const u = (g.p2.lat - g.p1.lat) * (p2.lng - p1.lng) - (g.p2.lng - g.p1.lng) * (p2.lat - p1.lat);
+        if (u === 0) return null;
+        const ua = ((g.p2.lng - g.p1.lng) * (p1.lat - g.p1.lat) - (g.p2.lat - g.p1.lat) * (p1.lng - g.p1.lng)) / u;
+        const ub = ((p2.lng - p1.lng) * (p1.lat - g.p1.lat) - (p2.lat - p1.lat) * (p1.lng - g.p1.lng)) / u;
+        return (ua >= 0 && ua <= 1 && ub >= 0 && ub <= 1) ? t1 + (t2 - t1) * ua : null;
+    }
+
+    function handleBLE(e) {
+        const parts = new TextDecoder().decode(e.target.value).split(',');
+        const now = Date.now();
+        if (parts[0] === 'G') {
+            const lat = parseFloat(parts[1]), lng = parseFloat(parts[2]), spd = parseFloat(parts[3]);
+            document.getElementById('gps_info').innerText = `SPD: ${spd.toFixed(0)}`;
+            if (spd > 30 && spd < curBottom) curBottom = spd;
+            if (lastLat && lastTime > 0) {
+                const p1 = {lat: lastLat, lng: lastLng}, p2 = {lat: lat, lng: lng};
+                ALL_GATES.forEach(g => {
+                    const cross = check(p1, p2, g, lastTime, now);
+                    if (cross && !passed.has(g.name) && lapStartTime > 0) {
+                        passed.add(g.name);
+                        send("DATA", g.d_col, ((cross-lapStartTime)/1000).toFixed(2), g.name);
+                        setTimeout(() => { send("BOTTOM", g.b_col, curBottom.toFixed(1), g.name+"_B"); curBottom = Infinity; }, 150);
+                    }
+                });
+                const lapC = check(p1, p2, FINISH_LINE, lastTime, now);
+                if (lapC && (now - lapStartTime > 60000)) {
+                    if (lapStartTime > 0) {
+                        send("DATA", 16, ((lapC-lapStartTime)/1000).toFixed(2), "LAP");
+                        send("BOTTOM", 15, curBottom.toFixed(1), "LAP_B");
+                    }
+                    lapStartTime = lapC; passed.clear(); curBottom = Infinity;
+                }
+            }
+            lastLat = lat; lastLng = lng; lastTime = now;
+        }
+    }
+
+    async function connectBLE() {
+        const device = await navigator.bluetooth.requestDevice({ filters: [{ name: "M5_SUZUKA_PRO" }], optionalServices: ["4fafc201-1fb5-459e-8fcc-c5c9c331914b"] });
+        const server = await device.gatt.connect();
+        const char = await (await server.getPrimaryService("4fafc201-1fb5-459e-8fcc-c5c9c331914b")).getCharacteristic("beb5483e-36e1-4688-b7f5-ea07361b26a8");
+        await char.startNotifications();
+        char.addEventListener('characteristicvaluechanged', handleBLE);
+        document.getElementById('gps_info').innerText = "CONNECTED";
+    }
+</script>
+</body>
+</html>
